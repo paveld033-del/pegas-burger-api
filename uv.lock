@@ -911,7 +911,7 @@ requires-dist = [
     { name = "pyjwt", specifier = ">=2.10" },
     { name = "redis", marker = "extra == 'redis'", specifier = ">=5.2" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.41" },
-    { name = "strawberry-graphql", extras = ["fastapi"], specifier = ">=0.262" },
+    { name = "strawberry-graphql", extras = ["fastapi"], specifier = ">=0.323.2" },
     { name = "structlog", specifier = ">=25.4" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.34" },
 ]

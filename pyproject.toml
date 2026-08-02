@@ -9,7 +9,7 @@ dependencies = [
     # Web framework / ASGI application layer
     "fastapi>=0.115",
     # GraphQL presentation layer (single public business API)
-    "strawberry-graphql[fastapi]>=0.262",
+    "strawberry-graphql[fastapi]>=0.323.2",
     # Validation & typed settings (config only; domain stays framework-free)
     "pydantic>=2.11",
     "pydantic-settings>=2.9",
