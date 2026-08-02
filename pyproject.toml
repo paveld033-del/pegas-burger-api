@@ -18,7 +18,7 @@ dependencies = [
     "psycopg[binary,pool]>=3.2",
     "alembic>=1.16",
     # ASGI server (see docs/adr/0003-uvicorn.md)
-    "uvicorn[standard]>=0.34",
+    "uvicorn[standard]>=0.52.0",
     # Security
     "argon2-cffi>=23.1",
     "pyjwt>=2.10",
