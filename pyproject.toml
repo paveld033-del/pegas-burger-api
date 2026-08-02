@@ -15,7 +15,7 @@ dependencies = [
     "pydantic-settings>=2.9",
     # Persistence
     "sqlalchemy[asyncio]>=2.0.41",
-    "psycopg[binary,pool]>=3.2",
+    "psycopg[binary,pool]>=3.3.4",
     "alembic>=1.16",
     # ASGI server (see docs/adr/0003-uvicorn.md)
     "uvicorn[standard]>=0.34",
