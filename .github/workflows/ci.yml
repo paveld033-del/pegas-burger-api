@@ -1,0 +1,122 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint & types
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          enable-cache: true
+      - name: Verify lockfile is current
+        run: uv lock --check
+      - name: Install dependencies
+        run: uv sync --locked
+      - name: Ruff lint
+        run: uv run ruff check . --output-format=github
+      - name: Ruff format
+        run: uv run ruff format --check .
+      - name: mypy (strict)
+        run: uv run mypy
+
+  graphql-contract:
+    name: GraphQL schema contract
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          enable-cache: true
+      - name: Install dependencies
+        run: uv sync --locked
+      - name: SDL drift + persisted operations validity
+        run: uv run python -m app.graphql.validate_schema
+      - name: Export SDL artifact
+        run: uv run python -m app.graphql.export_schema schema-export.graphql
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: graphql-sdl
+          path: schema-export.graphql
+      - name: Fetch base schema (PR only)
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch --depth=1 origin "${{ github.base_ref }}"
+          git show "origin/${{ github.base_ref }}:schema/schema.graphql" > schema-base.graphql \
+            || cp schema/schema.graphql schema-base.graphql
+      # Node-based tool pinned to an exact version; CI-only, never in the
+      # production image (see docs/graphql/schema-evolution.md).
+      - name: Block breaking schema changes (PR only)
+        if: github.event_name == 'pull_request'
+        run: |
+          npx --yes @graphql-inspector/cli@6.0.8 diff \
+            schema-base.graphql schema/schema.graphql
+
+  test:
+    name: Tests (PostgreSQL 17)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: pegas
+          POSTGRES_PASSWORD: pegas
+          POSTGRES_DB: pegas
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U pegas"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          enable-cache: true
+      - name: Install dependencies
+        run: uv sync --locked
+      - name: Run test suite with coverage (unit + integration + API)
+        env:
+          TEST_DATABASE_URL: postgresql+psycopg://pegas:pegas@localhost:5433/pegas_test
+        run: uv run pytest --cov --cov-report=xml --cov-report=term --junitxml=junit.xml
+      - name: Upload test artifacts on failure
+        if: failure()
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: test-results
+          path: |
+            junit.xml
+            coverage.xml
+
+  docker-build:
+    name: Docker build (validation only)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - name: Build (no push)
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Validate compose files
+        run: |
+          docker compose -f compose.yml -f compose.dev.yml config --quiet
+          POSTGRES_PASSWORD=ci IMAGE_TAG=ghcr.io/example/example:ci \
+          APP_DOMAIN=ci.example.com ACME_EMAIL=ci@example.com \
+          JWT_SECRET_KEYS='["ci-only-0123456789abcdef0123456789abcdef"]' \
+          docker compose -f compose.yml -f compose.prod.yml config --quiet

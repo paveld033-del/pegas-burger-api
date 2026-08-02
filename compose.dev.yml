@@ -1,0 +1,43 @@
+# Development overrides: live reload, exposed ports, relaxed security.
+services:
+  api:
+    build:
+      target: runtime
+    command:
+      [
+        "uvicorn", "app.main:create_app", "--factory",
+        "--host", "0.0.0.0", "--port", "8000",
+        "--reload", "--reload-dir", "/app/src",
+      ]
+    environment:
+      ENVIRONMENT: development
+      DEBUG: "true"
+      LOG_JSON: "false"
+      GRAPHQL_IDE_ENABLED: "true"
+      REFRESH_COOKIE_SECURE: "false"
+      ALLOWED_HOSTS: '["localhost","127.0.0.1"]'
+    volumes:
+      - ./src:/app/src:ro
+      - ./graphql/operations:/app/graphql/operations:ro
+    ports:
+      - "8000:8000"
+
+  postgres:
+    ports:
+      - "5432:5432"
+
+  # One-shot migration runner for development:
+  #   docker compose -f compose.yml -f compose.dev.yml run --rm migrate
+  migrate:
+    build:
+      context: .
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-pegas}:${POSTGRES_PASSWORD:-pegas}@postgres:5432/${POSTGRES_DB:-pegas}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - backend
+    restart: "no"
+    profiles: ["tools"]

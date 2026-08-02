@@ -1,0 +1,16 @@
+mutation UpdateCurrentUser($input: UpdateUserInput!) {
+  updateCurrentUser(input: $input) {
+    user {
+      id
+      email
+      fullName
+      updatedAt
+      version
+    }
+    errors {
+      code
+      message
+      field
+    }
+  }
+}

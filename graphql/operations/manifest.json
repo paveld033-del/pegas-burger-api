@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "operations": [
+    {
+      "name": "CurrentUser",
+      "sha256": "e0372988a5078efb02ced874c42c8f7ac01a2ef149ac827b9db82255acb9a872",
+      "document": "query CurrentUser {\n  currentUser {\n    id\n    email\n    fullName\n    role\n    isActive\n    createdAt\n    updatedAt\n    version\n  }\n}\n"
+    },
+    {
+      "name": "DeactivateCurrentUser",
+      "sha256": "ce33131d41ce88b6f90adf88be89884214dec4ae9d3e213e8055006f47f7536d",
+      "document": "mutation DeactivateCurrentUser {\n  deactivateCurrentUser {\n    user {\n      id\n      isActive\n    }\n    errors {\n      code\n      message\n      field\n    }\n  }\n}\n"
+    },
+    {
+      "name": "Login",
+      "sha256": "710a5e25a11b3eef7817976773b2878d2bcf7dc23867f2b5a209df8c64d50646",
+      "document": "mutation Login($input: LoginInput!) {\n  login(input: $input) {\n    user {\n      id\n      email\n      fullName\n      role\n    }\n    accessToken\n    errors {\n      code\n      message\n      field\n    }\n  }\n}\n"
+    },
+    {
+      "name": "Logout",
+      "sha256": "8a157cb7a07b64767f21888296e7bca2737ed8bb96974329fb46f1351fea6b35",
+      "document": "mutation Logout {\n  logout {\n    success\n    errors {\n      code\n      message\n      field\n    }\n  }\n}\n"
+    },
+    {
+      "name": "RefreshSession",
+      "sha256": "2f89294b45d4960ba09985a62b5a701cffbde33fae250f9fbc8796ac4ab4d5e3",
+      "document": "mutation RefreshSession {\n  refreshSession {\n    user {\n      id\n      email\n    }\n    accessToken\n    errors {\n      code\n      message\n      field\n    }\n  }\n}\n"
+    },
+    {
+      "name": "RegisterUser",
+      "sha256": "1ccde2d645eab27d336619df63e541c3d610cdbd9bf19f1107b31ffc8d7f35c7",
+      "document": "mutation RegisterUser($input: RegisterUserInput!) {\n  registerUser(input: $input) {\n    user {\n      id\n      email\n      fullName\n    }\n    errors {\n      code\n      message\n      field\n    }\n  }\n}\n"
+    },
+    {
+      "name": "UpdateCurrentUser",
+      "sha256": "b83860acf0185b8c7cce63bd6bfdd9bb97dd536c44aaf2f8ef5f08fa50e0cd78",
+      "document": "mutation UpdateCurrentUser($input: UpdateUserInput!) {\n  updateCurrentUser(input: $input) {\n    user {\n      id\n      email\n      fullName\n      updatedAt\n      version\n    }\n    errors {\n      code\n      message\n      field\n    }\n  }\n}\n"
+    },
+    {
+      "name": "UserById",
+      "sha256": "66cc6f191515bcc6af4f97470800dc93d7997becc2952846dfbde1c4189b39d2",
+      "document": "query UserById($id: ID!) {\n  user(id: $id) {\n    id\n    email\n    fullName\n    role\n    isActive\n    createdAt\n  }\n}\n"
+    },
+    {
+      "name": "UserDetails",
+      "sha256": "421c9a5b0f0ca6addc46385f4d4680e31f9de2862f9b7eba38ea762a90221a2c",
+      "document": "query UserDetails($id: ID!) {\n  user(id: $id) {\n    id\n    email\n    fullName\n    role\n    isActive\n    createdAt\n    sessions {\n      id\n      createdAt\n      expiresAt\n      isRevoked\n      userAgent\n    }\n  }\n}\n"
+    },
+    {
+      "name": "UsersConnection",
+      "sha256": "e216406d2c8c1308fe43ed5ecc2efc0d7c06f745222314b751d3c5dae5201ae2",
+      "document": "query UsersConnection($first: Int, $after: String, $filter: UserFilterInput) {\n  users(first: $first, after: $after, filter: $filter) {\n    edges {\n      cursor\n      node {\n        id\n        email\n        fullName\n        createdAt\n      }\n    }\n    pageInfo {\n      hasNextPage\n      hasPreviousPage\n      startCursor\n      endCursor\n    }\n  }\n}\n"
+    }
+  ]
+}

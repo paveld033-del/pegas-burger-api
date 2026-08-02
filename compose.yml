@@ -1,0 +1,63 @@
+# Base services shared by dev and prod. Never run standalone:
+#   dev:  docker compose -f compose.yml -f compose.dev.yml up
+#   prod: docker compose -f compose.yml -f compose.prod.yml up -d
+name: pegas-burger-api
+
+services:
+  api:
+    build:
+      context: .
+      args:
+        GIT_SHA: ${GIT_SHA:-unknown}
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-pegas}:${POSTGRES_PASSWORD:-pegas}@postgres:5432/${POSTGRES_DB:-pegas}
+      GIT_SHA: ${GIT_SHA:-unknown}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - backend
+    # Must exceed uvicorn's --timeout-graceful-shutdown (20s) so in-flight
+    # requests drain before the runtime escalates to SIGKILL.
+    stop_grace_period: 30s
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-pegas}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pegas}
+      POSTGRES_DB: ${POSTGRES_DB:-pegas}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-pegas} -d ${POSTGRES_DB:-pegas}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - backend
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    profiles: ["redis"]
+    command: ["redis-server", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - backend
+    restart: unless-stopped
+
+networks:
+  backend:
+    driver: bridge
+
+volumes:
+  postgres-data:
+  redis-data:

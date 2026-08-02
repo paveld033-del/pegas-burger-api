@@ -1,0 +1,16 @@
+mutation Login($input: LoginInput!) {
+  login(input: $input) {
+    user {
+      id
+      email
+      fullName
+      role
+    }
+    accessToken
+    errors {
+      code
+      message
+      field
+    }
+  }
+}

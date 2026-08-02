@@ -1,0 +1,78 @@
+name: Deploy staging
+
+on:
+  workflow_run:
+    workflows: ["Build & publish image"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      git_sha:
+        description: "Full git SHA of the image to deploy"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to staging VPS
+    # Skip silently when staging isn't configured yet.
+    if: >
+      (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+      && vars.STAGING_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: https://${{ vars.STAGING_DOMAIN }}
+    steps:
+      - name: Resolve image SHA
+        id: sha
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "sha=${{ inputs.git_sha }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "sha=${{ github.event.workflow_run.head_sha }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Deploy over SSH (migrate → up → verify, rollback on failure)
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1
+        with:
+          host: ${{ secrets.STAGING_SSH_HOST }}
+          username: ${{ secrets.STAGING_SSH_USER }}
+          key: ${{ secrets.STAGING_SSH_KEY }}
+          command_timeout: 15m
+          script_stop: true
+          envs: DEPLOY_SHA,GHCR_PULL_TOKEN,GHCR_PULL_USER
+          script: |
+            cd /opt/pegas
+            ./deploy.sh "ghcr.io/${{ github.repository }}:${DEPLOY_SHA}"
+        env:
+          DEPLOY_SHA: ${{ steps.sha.outputs.sha }}
+          GHCR_PULL_USER: ${{ github.actor }}
+          GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
+
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          ref: ${{ steps.sha.outputs.sha }}
+
+      - name: Smoke test (persisted CurrentUser operation + version check)
+        run: |
+          set -euo pipefail
+          HASH=$(jq -r '.operations[] | select(.name=="CurrentUser") | .sha256' \
+            graphql/operations/manifest.json)
+          BODY="{\"operationName\":\"CurrentUser\",\"extensions\":{\"persistedQuery\":{\"sha256Hash\":\"$HASH\"}}}"
+          for i in $(seq 1 10); do
+            code=$(curl -s -o /tmp/resp.json -w "%{http_code}" \
+              -X POST "https://${{ vars.STAGING_DOMAIN }}/graphql" \
+              -H "content-type: application/json" -d "$BODY") && [ "$code" = "200" ] && break
+            sleep 5
+          done
+          test "$code" = "200"
+          grep -q '"currentUser"' /tmp/resp.json
+          curl -fsS "https://${{ vars.STAGING_DOMAIN }}/health/live" \
+            | grep -q "${{ steps.sha.outputs.sha }}"

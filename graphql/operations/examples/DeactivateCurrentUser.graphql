@@ -1,0 +1,13 @@
+mutation DeactivateCurrentUser {
+  deactivateCurrentUser {
+    user {
+      id
+      isActive
+    }
+    errors {
+      code
+      message
+      field
+    }
+  }
+}

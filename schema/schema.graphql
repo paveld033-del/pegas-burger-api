@@ -1,0 +1,149 @@
+type AuthSession {
+  id: ID!
+  createdAt: DateTime!
+  expiresAt: DateTime!
+  isRevoked: Boolean!
+  userAgent: String!
+}
+
+"""Date with time (isoformat)"""
+scalar DateTime
+
+type DeactivateUserPayload {
+  user: User
+  errors: [UserError!]!
+}
+
+input LoginInput {
+  email: String!
+  password: String!
+}
+
+type LoginPayload {
+  user: User
+  accessToken: String
+  errors: [UserError!]!
+}
+
+type LogoutPayload {
+  success: Boolean!
+  errors: [UserError!]!
+}
+
+type Mutation {
+  """Create an account. Does not log the user in."""
+  registerUser(input: RegisterUserInput!): RegisterUserPayload!
+
+  """Authenticate and start a session."""
+  login(input: LoginInput!): LoginPayload!
+
+  """Rotate the refresh token (read from the HttpOnly cookie)."""
+  refreshSession: RefreshSessionPayload!
+
+  """Revoke the current session and clear the refresh cookie."""
+  logout: LogoutPayload!
+  updateCurrentUser(input: UpdateUserInput!): UpdateUserPayload!
+  deactivateCurrentUser: DeactivateUserPayload!
+}
+
+type PageInfo {
+  hasNextPage: Boolean!
+  hasPreviousPage: Boolean!
+  startCursor: String
+  endCursor: String
+}
+
+type Query {
+  """The authenticated user, or null when anonymous."""
+  currentUser: User
+
+  """Look up a single user by ID (batched via DataLoader)."""
+  user(id: ID!): User
+
+  """Cursor-paginated user list ordered by (createdAt, id) DESC."""
+  users(first: Int! = 20, after: String = null, filter: UserFilterInput = null, orderBy: UserOrder! = CREATED_AT_DESC): UserConnection!
+}
+
+type RefreshSessionPayload {
+  user: User
+  accessToken: String
+  errors: [UserError!]!
+}
+
+input RegisterUserInput {
+  email: String!
+  password: String!
+  fullName: String!
+}
+
+type RegisterUserPayload {
+  user: User
+  errors: [UserError!]!
+}
+
+input UpdateUserInput {
+  fullName: String = null
+
+  """Optimistic-locking guard; pass the last seen user.version."""
+  expectedVersion: Int = null
+}
+
+type UpdateUserPayload {
+  user: User
+  errors: [UserError!]!
+}
+
+type User {
+  id: ID!
+  email: String!
+  fullName: String!
+  role: UserRole!
+  isActive: Boolean!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+
+  """
+  Active login sessions. Visible to the user themselves and admins. Nullable so a FORBIDDEN error here doesn't blank out the whole user.
+  """
+  sessions: [AuthSession!]
+}
+
+type UserConnection {
+  edges: [UserEdge!]!
+  nodes: [User!]!
+  pageInfo: PageInfo!
+
+  """
+  Not computed by default: counting a large table on every page is expensive.
+  """
+  totalCount: Int
+}
+
+type UserEdge {
+  cursor: String!
+  node: User!
+}
+
+type UserError {
+  code: String!
+  message: String!
+  field: String
+}
+
+input UserFilterInput {
+  """Case-insensitive substring match on the full name."""
+  search: String = null
+
+  """Admins only: include deactivated accounts."""
+  includeInactive: Boolean! = false
+}
+
+enum UserOrder {
+  CREATED_AT_DESC
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}

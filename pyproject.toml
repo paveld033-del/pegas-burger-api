@@ -1,0 +1,176 @@
+[project]
+name = "pegas-burger-api"
+version = "0.1.0"
+description = "Production-ready FastAPI + Strawberry GraphQL modular monolith"
+readme = "README.md"
+requires-python = ">=3.14"
+license = { text = "MIT" }
+dependencies = [
+    # Web framework / ASGI application layer
+    "fastapi>=0.115",
+    # GraphQL presentation layer (single public business API)
+    "strawberry-graphql[fastapi]>=0.262",
+    # Validation & typed settings (config only; domain stays framework-free)
+    "pydantic>=2.11",
+    "pydantic-settings>=2.9",
+    # Persistence
+    "sqlalchemy[asyncio]>=2.0.41",
+    "psycopg[binary,pool]>=3.2",
+    "alembic>=1.16",
+    # ASGI server (see docs/adr/0003-uvicorn.md)
+    "uvicorn[standard]>=0.34",
+    # Security
+    "argon2-cffi>=23.1",
+    "pyjwt>=2.10",
+    # Observability (baseline; OTel is an optional extra)
+    "structlog>=25.4",
+    "prometheus-client>=0.22",
+    # Outbound HTTP client (pooled, reused via lifespan)
+    "httpx>=0.28",
+]
+
+[project.optional-dependencies]
+redis = [
+    # Only needed for distributed rate limiting / shared cache profiles
+    "redis>=5.2",
+]
+observability = [
+    "opentelemetry-sdk>=1.34",
+    "opentelemetry-exporter-otlp-proto-http>=1.34",
+    "opentelemetry-instrumentation-fastapi>=0.55b0",
+    "opentelemetry-instrumentation-httpx>=0.55b0",
+    "opentelemetry-instrumentation-sqlalchemy>=0.55b0",
+]
+
+[dependency-groups]
+dev = [
+    { include-group = "lint" },
+    { include-group = "test" },
+    "pre-commit>=4.2",
+]
+lint = [
+    "ruff>=0.12",
+    "mypy>=1.16",
+]
+test = [
+    "pytest>=8.4",
+    "pytest-cov>=6.2",
+    "anyio>=4.9",
+    "asgi-lifespan>=2.1",
+]
+
+[build-system]
+requires = ["uv_build>=0.11.0,<0.12.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "app"
+module-root = "src"
+
+# ---------------------------------------------------------------------------
+# Ruff: linter + formatter
+# ---------------------------------------------------------------------------
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W",      # pycodestyle
+    "F",           # pyflakes
+    "I",           # isort
+    "UP",          # pyupgrade
+    "B",           # bugbear
+    "C4",          # comprehensions
+    "SIM",         # simplify
+    "ASYNC",       # async correctness
+    "S",           # bandit (security)
+    "N",           # naming
+    "TRY",         # exception practices
+    "RET",         # return practices
+    "RUF",         # ruff-specific
+    "TC",          # type-checking imports
+    "PGH",         # no blanket noqa / type: ignore
+    "DTZ",         # naive datetime
+    "T20",         # no stray print
+    "PT",          # pytest style
+    "ERA",         # commented-out code
+]
+ignore = [
+    "TRY003",  # long exception messages inline are fine at this scale
+    # Strawberry and Pydantic resolve annotations at runtime; moving imports
+    # into TYPE_CHECKING blocks breaks schema/model construction. TC004+
+    # (moving runtime-needed imports OUT of such blocks) stays enabled.
+    "TC001",
+    "TC002",
+    "TC003",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = [
+    "S101",    # asserts are the point of tests
+    "S105",    # hard-coded test passwords/tokens
+    "S106",
+    "S107",
+    "PT018",   # composite asserts are readable enough in tests
+]
+"migrations/**" = [
+    "E501",    # generated SQL fragments may run long
+    "ERA001",  # alembic templates keep commented examples
+]
+"load-tests/**" = ["ERA001"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app"]
+
+# ---------------------------------------------------------------------------
+# mypy: strict typing
+# ---------------------------------------------------------------------------
+[tool.mypy]
+python_version = "3.14"
+strict = true
+mypy_path = "src"
+packages = ["app"]
+plugins = ["pydantic.mypy", "strawberry.ext.mypy_plugin"]
+warn_unreachable = true
+show_error_codes = true
+
+[[tool.mypy.overrides]]
+module = ["tests.*"]
+disallow_untyped_decorators = false
+
+# Strawberry's field/mutation decorators are partially untyped as of 0.323;
+# resolver signatures themselves stay fully typed.
+[[tool.mypy.overrides]]
+module = [
+    "app.modules.*.presentation.graphql.*",
+    "app.graphql.*",
+]
+disallow_untyped_decorators = false
+
+# ---------------------------------------------------------------------------
+# pytest
+# ---------------------------------------------------------------------------
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+markers = [
+    "integration: requires PostgreSQL (TEST_DATABASE_URL)",
+]
+filterwarnings = ["error::RuntimeWarning"]
+
+[tool.coverage.run]
+source = ["src/app"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 85
+skip_covered = true
+show_missing = true
+exclude_also = [
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+    "@abstractmethod",
+    "\\.\\.\\.",
+]

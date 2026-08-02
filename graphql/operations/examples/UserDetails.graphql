@@ -1,0 +1,17 @@
+query UserDetails($id: ID!) {
+  user(id: $id) {
+    id
+    email
+    fullName
+    role
+    isActive
+    createdAt
+    sessions {
+      id
+      createdAt
+      expiresAt
+      isRevoked
+      userAgent
+    }
+  }
+}

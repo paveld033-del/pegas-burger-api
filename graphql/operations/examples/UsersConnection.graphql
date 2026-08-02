@@ -1,0 +1,19 @@
+query UsersConnection($first: Int, $after: String, $filter: UserFilterInput) {
+  users(first: $first, after: $after, filter: $filter) {
+    edges {
+      cursor
+      node {
+        id
+        email
+        fullName
+        createdAt
+      }
+    }
+    pageInfo {
+      hasNextPage
+      hasPreviousPage
+      startCursor
+      endCursor
+    }
+  }
+}

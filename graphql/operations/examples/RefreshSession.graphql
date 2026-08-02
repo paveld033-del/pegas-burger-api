@@ -1,0 +1,14 @@
+mutation RefreshSession {
+  refreshSession {
+    user {
+      id
+      email
+    }
+    accessToken
+    errors {
+      code
+      message
+      field
+    }
+  }
+}

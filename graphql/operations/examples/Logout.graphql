@@ -1,0 +1,10 @@
+mutation Logout {
+  logout {
+    success
+    errors {
+      code
+      message
+      field
+    }
+  }
+}

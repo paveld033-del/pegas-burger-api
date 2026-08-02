@@ -1,0 +1,12 @@
+query CurrentUser {
+  currentUser {
+    id
+    email
+    fullName
+    role
+    isActive
+    createdAt
+    updatedAt
+    version
+  }
+}
