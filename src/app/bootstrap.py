@@ -9,7 +9,7 @@ at this scale (see docs/adr/0002-clean-architecture.md).
 import uuid
 from dataclasses import dataclass, field
 from types import TracebackType
-from typing import Self
+from typing import TYPE_CHECKING, Self
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -40,7 +40,11 @@ from app.modules.users.application.use_cases import (
     UpdateUserUseCase,
 )
 from app.modules.users.infrastructure.repository import SqlAlchemyUserRepository
-from app.shared.throttle import InMemoryLoginThrottle
+from app.shared.interfaces import LoginThrottle
+from app.shared.throttle import InMemoryLoginThrottle, RedisLoginThrottle
+
+if TYPE_CHECKING:
+    from redis.asyncio import Redis
 
 
 class SqlAlchemyUnitOfWork:
@@ -103,15 +107,21 @@ class Container:
 
     settings: Settings
     database: Database
+    redis: Redis | None = None
     hasher: Argon2PasswordHasher = field(default_factory=Argon2PasswordHasher)
     token_service: JwtTokenService = field(init=False)
-    throttle: InMemoryLoginThrottle = field(init=False)
+    throttle: LoginThrottle = field(init=False)
 
     def __post_init__(self) -> None:
         self.token_service = JwtTokenService(self.settings)
-        self.throttle = InMemoryLoginThrottle(
-            max_attempts=self.settings.login_max_attempts,
-            window_seconds=self.settings.login_attempt_window_seconds,
+        throttle_kwargs = {
+            "max_attempts": self.settings.login_max_attempts,
+            "window_seconds": self.settings.login_attempt_window_seconds,
+        }
+        self.throttle = (
+            RedisLoginThrottle(self.redis, **throttle_kwargs)
+            if self.redis is not None
+            else InMemoryLoginThrottle(**throttle_kwargs)
         )
 
     def uow(self) -> SqlAlchemyUnitOfWork:

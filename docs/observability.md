@@ -29,14 +29,40 @@ the logging context, returned in the response header, and embedded in masked
 | `graphql_operations_total` | counter | operation_name*, operation_type, status |
 | `graphql_operation_duration_seconds` | histogram | operation_name*, operation_type |
 | `db_pool_size` / `db_pool_connections_checked_out` | gauge | — |
+| `celery_queue_depth` | gauge | queue (use `max` across API replicas) |
 | `process_*`, `python_gc_*` | default client metrics | — |
 
 \* bounded cardinality: names outside the persisted-operations manifest are
 collapsed to `other`; no user IDs, cursors, arguments or raw errors ever
 become label values.
 
-Starter alerts: p99 latency, `rate(graphql_operations_total{status="error"})`,
-pool checked_out ≈ pool size, readiness failures, restarts.
+Flower's internal-only `/metrics` reports live workers, task throughput,
+failures, and runtime. `celery_queue_depth` reports waiting work from Redis;
+it does not include a task already executing. Starter alerts: p99 latency,
+`rate(graphql_operations_total{status="error"})`, pool checked_out ≈ pool
+size, readiness failures, worker absent, task failures, queue depth, and
+restarts.
+
+## Grafana Cloud collection
+
+The production `observability` Compose profile adds Grafana Alloy and Redis
+exporter. Alloy discovers each API replica through Docker, scrapes API, Flower
+and Redis metrics every 15 seconds, collects Docker logs, and sends them over
+outbound HTTPS to Grafana Cloud Prometheus and Loki. No observability port is
+public. Configuration, dashboard, and portable alert rules live in
+[`observability/`](../observability/README.md).
+
+The profile requires Grafana Cloud write credentials in the protected server
+environment. It is deliberately disabled until those credentials exist; API
+availability does not depend on Grafana Cloud. Alert rules cover missing API
+or worker, queue backlog, task failures, and Redis memory above 85 percent.
+
+## Sentry
+
+`SENTRY_DSN` enables Sentry in both FastAPI and Celery. `SENTRY_TRACES_SAMPLE_RATE`
+controls performance sampling. Request bodies, cookies, auth headers, API keys,
+and user context are removed before sending events; Sentry is optional and a
+network failure never makes API readiness fail.
 
 ## Tracing (optional, off by default)
 

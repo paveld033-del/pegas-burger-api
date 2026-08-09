@@ -6,10 +6,11 @@ an infrastructure change, not a rewrite. Scale **only when measurements say
 so** — load-tests/graphql/README.md explains how to find the actual
 bottleneck first.
 
-## Stage 1 — one VPS (this template's default)
+## Stage 1 — one VPS plus managed PostgreSQL (this template's default)
 
-Traefik + 2 API replicas + PostgreSQL + optional Redis profile + nightly
-`backup-postgres.sh` cron. Handles thousands of registered users with
+Traefik + 2 API replicas + external PostgreSQL (for example, Supabase) +
+internal Redis + one Celery worker/Beat + nightly `backup-postgres.sh` cron.
+Handles thousands of registered users with
 hundreds of concurrent connections on a mid-range VPS for typical
 CRUD-with-auth workloads (verify with the baseline k6 scenario on your data).
 
@@ -19,18 +20,16 @@ Cheap headroom, in order:
 3. PostgreSQL tuning (`shared_buffers`, `work_mem`) + indexes from
    `pg_stat_statements` evidence.
 
-## Stage 2 — split the database away
-
-Move PostgreSQL to a second server or managed Postgres; keep everything else.
+## Stage 2 — scale the managed database
 
 - Add **PgBouncer** (transaction pooling) when connection arithmetic breaks:
   `replicas × (DB_POOL_SIZE + DB_MAX_OVERFLOW)` approaching `max_connections`.
   Caveats: transaction pooling forbids session state; psycopg's default
   prepared statements must be disabled (`prepare_threshold=None` via
   `connect_args`) — documented, not enabled by default.
-- Enable the Redis profile for shared cache / distributed login throttle
-  (swap `InMemoryLoginThrottle` for a Redis implementation of the same
-  `LoginThrottle` protocol — a bootstrap-only change).
+- Redis already provides the shared login throttle and Celery broker. Scale
+  Celery workers only after monitoring queue wait time and task runtime; keep
+  exactly one Beat scheduler.
 - Object storage (Hetzner Object Storage / S3 / R2) for user files via
   pre-signed URLs (docs/graphql/schema-design.md, uploads section).
 - Read replicas only after proving read-dominant load that caching can't

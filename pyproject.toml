@@ -27,13 +27,12 @@ dependencies = [
     "prometheus-client>=0.22",
     # Outbound HTTP client (pooled, reused via lifespan)
     "httpx>=0.28",
+    "celery[redis]>=5.5",
+    "flower>=2.0",
+    "sentry-sdk[fastapi]>=2.0",
 ]
 
 [project.optional-dependencies]
-redis = [
-    # Only needed for distributed rate limiting / shared cache profiles
-    "redis>=5.2",
-]
 observability = [
     "opentelemetry-sdk>=1.34",
     "opentelemetry-exporter-otlp-proto-http>=1.34",
@@ -138,6 +137,15 @@ show_error_codes = true
 
 [[tool.mypy.overrides]]
 module = ["tests.*"]
+disallow_untyped_decorators = false
+
+# Celery does not currently publish a typed distribution.
+[[tool.mypy.overrides]]
+module = ["celery", "celery.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["app.tasks.*"]
 disallow_untyped_decorators = false
 
 # Strawberry's field/mutation decorators are partially untyped as of 0.323;

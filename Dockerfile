@@ -63,7 +63,7 @@ USER app
 EXPOSE 8000
 
 HEALTHCHECK --interval=15s --timeout=3s --start-period=10s --retries=3 \
-    CMD curl -fsS http://localhost:8000/health/live || exit 1
+    CMD curl -fsS http://localhost:8000/health/ready || exit 1
 
 # One Uvicorn process per container; replicas are scaled by the orchestrator.
 # exec-form CMD → PID 1 receives SIGTERM → graceful shutdown.

@@ -10,11 +10,8 @@ services:
       args:
         GIT_SHA: ${GIT_SHA:-unknown}
     environment:
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-pegas}:${POSTGRES_PASSWORD:-pegas}@postgres:5432/${POSTGRES_DB:-pegas}
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://pegas:pegas@localhost:5432/pegas}
       GIT_SHA: ${GIT_SHA:-unknown}
-    depends_on:
-      postgres:
-        condition: service_healthy
     networks:
       - backend
     # Must exceed uvicorn's --timeout-graceful-shutdown (20s) so in-flight
@@ -22,27 +19,13 @@ services:
     stop_grace_period: 30s
     restart: unless-stopped
 
-  postgres:
-    image: postgres:17-alpine
-    environment:
-      POSTGRES_USER: ${POSTGRES_USER:-pegas}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pegas}
-      POSTGRES_DB: ${POSTGRES_DB:-pegas}
-    volumes:
-      - postgres-data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-pegas} -d ${POSTGRES_DB:-pegas}"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
-    networks:
-      - backend
-    restart: unless-stopped
-
   redis:
     image: redis:7-alpine
-    profiles: ["redis"]
-    command: ["redis-server", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    command:
+      [
+        "redis-server", "--appendonly", "yes", "--appendfsync", "everysec",
+        "--maxmemory", "256mb", "--maxmemory-policy", "noeviction",
+      ]
     volumes:
       - redis-data:/data
     healthcheck:
@@ -59,5 +42,4 @@ networks:
     driver: bridge
 
 volumes:
-  postgres-data:
   redis-data:

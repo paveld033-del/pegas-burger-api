@@ -4,6 +4,8 @@ All commands run on the server as `deploy`, from `/opt/pegas`. Define once:
 
 ```bash
 alias dc='docker compose -f compose.yml -f compose.prod.yml --env-file .env'
+set -a; . ./.env; set +a
+DB_DSN="${DATABASE_URL/postgresql+psycopg/postgresql}"
 ```
 
 ## Daily driving
@@ -12,15 +14,18 @@ alias dc='docker compose -f compose.yml -f compose.prod.yml --env-file .env'
 |---|---|
 | Status | `dc ps` |
 | Logs (follow) | `dc logs -f --tail=200 api` |
+| Worker logs | `dc logs -f --tail=200 worker beat` |
 | Logs (errors only) | `dc logs api \| grep '"level": "error"'` |
 | Restart API | `dc restart api` |
 | Scale up/down | `dc up -d --scale api=4` |
+| Scale workers | `CELERY_WORKER_REPLICAS=2 dc up -d worker` |
+| Worker/task metrics | `dc exec flower curl -fsS http://localhost:5555/metrics` |
 | Apply migrations | `dc run --rm migrate` |
 | Deploy a version | `./deploy.sh ghcr.io/<owner>/<repo>:<sha>` |
 | Roll back | `./rollback.sh` |
 | Backup now | `./backup-postgres.sh` |
 | Restore | `./restore-postgres.sh backups/pegas-<ts>.dump` |
-| psql shell | `dc exec postgres psql -U pegas -d pegas` |
+| psql shell | `docker run --rm -it postgres:17-alpine psql --dbname="$DB_DSN"` |
 
 ## Scheduled jobs (crontab -e as deploy)
 
@@ -36,7 +41,7 @@ disk is not a backup strategy.
 ## Incidents
 
 ### API not ready / 503 from Traefik
-1. `dc ps` — is postgres healthy? `dc logs --tail=50 postgres`
+1. Check the managed PostgreSQL provider status and connection metrics.
 2. `dc exec api curl -s localhost:8000/health/ready` — readiness explains
    which dependency failed.
 3. Bad deploy suspected → `./rollback.sh`.
@@ -44,7 +49,7 @@ disk is not a backup strategy.
 ### Database connection exhaustion
 Symptoms: readiness flapping, `db_pool_connections_checked_out` pinned,
 `FATAL: sorry, too many clients`.
-1. `dc exec postgres psql -U pegas -c "SELECT state, count(*) FROM pg_stat_activity GROUP BY 1;"`
+1. `docker run --rm postgres:17-alpine psql --dbname="$DB_DSN" -c "SELECT state, count(*) FROM pg_stat_activity GROUP BY 1;"`
 2. Long `idle in transaction` sessions → find the offending query/code path;
    kill with `SELECT pg_terminate_backend(pid)`.
 3. Structural fix: pool arithmetic in docs/database.md, then PgBouncer.
@@ -56,6 +61,16 @@ Symptoms: readiness flapping, `db_pool_connections_checked_out` pinned,
 - **api** + normal traffic: profile the slow operation
   (`graphql_operation_duration_seconds`), look for a missing index.
 - **postgres**: slow-query workflow in docs/database.md.
+- **worker**: inspect `dc logs worker` and Flower task runtime metrics; reduce
+  `CELERY_WORKER_CONCURRENCY` before adding workers on a small VPS.
+
+### Queue backlog or worker unavailable
+1. `dc ps redis worker beat flower` and `dc logs --tail=200 worker beat`.
+2. Confirm Flower sees a worker: `dc exec flower celery -A app.worker.celery_app inspect ping`.
+3. Check Flower's internal `/metrics` from the monitoring collector for task
+   received/succeeded/failed totals and runtime. Alert on no live worker,
+   failures, and sustained queue wait time.
+4. Do not run more than one Beat process; duplicate schedulers duplicate work.
 
 ### High memory
 `docker stats`; a leaking api replica can be bounced one at a time
@@ -89,4 +104,4 @@ df -h && docker system df
 docker image prune -af --filter "until=168h"   # keeps the last week's images
 dc logs --no-log-prefix api | wc -c            # runaway logs? rotation is on (daemon.json)
 ```
-Never prune volumes blindly: `postgres-data` and `letsencrypt` live there.
+Never prune volumes blindly: `letsencrypt` lives there.

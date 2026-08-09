@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-time provisioning of a fresh Ubuntu 22.04/24.04 (or Debian 12) VPS.
+# One-time provisioning of a fresh Ubuntu 22.04/24.04/26.04 (or Debian 12) VPS.
 # Run as root:  bash bootstrap-server.sh
 #
 # Idempotent: safe to re-run. Never disables SSH password login by itself —
@@ -8,6 +8,9 @@ set -Eeuo pipefail
 
 DEPLOY_USER="${DEPLOY_USER:-deploy}"
 APP_DIR="${APP_DIR:-/opt/pegas}"
+# Optional public key for the deploy account. This is needed by cloud images
+# that expose the initial SSH key through an AuthorizedKeysCommand instead of a file.
+DEPLOY_SSH_PUBLIC_KEY="${DEPLOY_SSH_PUBLIC_KEY:-}"
 
 log() { printf '\n\033[1;32m==> %s\033[0m\n' "$*"; }
 die() { printf '\033[1;31mERROR: %s\033[0m\n' "$*" >&2; exit 1; }
@@ -42,11 +45,23 @@ if ! id "$DEPLOY_USER" >/dev/null 2>&1; then
 fi
 usermod -aG docker "$DEPLOY_USER"
 
-log "Copying root's authorized SSH keys to ${DEPLOY_USER} (if any)"
-if [ -f /root/.ssh/authorized_keys ]; then
-  install -d -m 700 -o "$DEPLOY_USER" -g "$DEPLOY_USER" "/home/${DEPLOY_USER}/.ssh"
+log "Copying the provisioning user's authorized SSH keys to ${DEPLOY_USER} (if any)"
+source_authorized_keys="/root/.ssh/authorized_keys"
+if [ ! -s "$source_authorized_keys" ] && [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != "root" ]; then
+  source_home=$(getent passwd "$SUDO_USER" | cut -d: -f6)
+  source_authorized_keys="${source_home}/.ssh/authorized_keys"
+fi
+
+install -d -m 700 -o "$DEPLOY_USER" -g "$DEPLOY_USER" "/home/${DEPLOY_USER}/.ssh"
+if [ -n "$DEPLOY_SSH_PUBLIC_KEY" ]; then
+  printf '%s\n' "$DEPLOY_SSH_PUBLIC_KEY" > "/home/${DEPLOY_USER}/.ssh/authorized_keys"
+  chown "$DEPLOY_USER:$DEPLOY_USER" "/home/${DEPLOY_USER}/.ssh/authorized_keys"
+  chmod 600 "/home/${DEPLOY_USER}/.ssh/authorized_keys"
+elif [ -s "$source_authorized_keys" ]; then
   install -m 600 -o "$DEPLOY_USER" -g "$DEPLOY_USER" \
-    /root/.ssh/authorized_keys "/home/${DEPLOY_USER}/.ssh/authorized_keys"
+    "$source_authorized_keys" "/home/${DEPLOY_USER}/.ssh/authorized_keys"
+else
+  log "No readable source SSH key found; install a deploy public key before using CI"
 fi
 
 log "Creating application directories under ${APP_DIR}"
@@ -61,8 +76,8 @@ ufw allow OpenSSH
 ufw allow 80/tcp
 ufw allow 443/tcp
 ufw --force enable
-# PostgreSQL/Redis are never exposed: they live on the internal Docker
-# network and no compose file publishes their ports in production.
+# Redis is never exposed. Production PostgreSQL is external (for example,
+# Supabase) and the firewall therefore never opens port 5432.
 
 log "Enabling unattended security updates"
 apt-get install -y unattended-upgrades
@@ -93,8 +108,9 @@ Bootstrap complete. Next steps (see docs/deployment.md for details):
  1. DNS: create an A record for your domain pointing to this server's IP.
  2. Copy compose.yml, compose.prod.yml and deploy/*.sh into ${APP_DIR} once.
     Later production deploys synchronize their exact versions from GitHub.
- 3. Create ${APP_DIR}/.env with production values (POSTGRES_PASSWORD,
-    JWT_SECRET_KEYS, APP_DOMAIN, ACME_EMAIL, ...). chmod 600 it.
+ 3. Create ${APP_DIR}/.env with production values (DATABASE_URL from the
+    managed PostgreSQL provider, JWT_SECRET_KEYS, APP_DOMAIN, ACME_EMAIL, ...).
+    chmod 600 it.
  4. In GitHub: set Environment secrets PROD_SSH_HOST/USER/KEY and
     GHCR_PULL_TOKEN (a fine-grained PAT with read:packages only).
  5. Verify you can SSH as '${DEPLOY_USER}' with your key, and ONLY THEN

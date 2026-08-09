@@ -12,7 +12,11 @@
 set -Eeuo pipefail
 
 APP_DIR="${APP_DIR:-/opt/pegas}"
+[ -f "$APP_DIR/.env" ] || { echo "$APP_DIR/.env is missing (see bootstrap-server.sh step 3)" >&2; exit 1; }
 COMPOSE=(docker compose -f "$APP_DIR/compose.yml" -f "$APP_DIR/compose.prod.yml" --env-file "$APP_DIR/.env")
+if grep -qx 'OBSERVABILITY_ENABLED=true' "$APP_DIR/.env"; then
+  COMPOSE+=(--profile observability)
+fi
 RELEASES_FILE="$APP_DIR/releases/history"
 IMAGE_TAG="${1:-}"
 IMAGE_REF_RE='^ghcr\.io/[a-zA-Z0-9._-]+/[a-zA-Z0-9._-]+:[0-9a-f]{40}$'
@@ -24,7 +28,6 @@ die() { printf '\033[1;31mERROR: %s\033[0m\n' "$*" >&2; exit 1; }
 [[ "$IMAGE_TAG" != *:latest ]] || die "refusing mutable tag: $IMAGE_TAG"
 [[ "$IMAGE_TAG" =~ $IMAGE_REF_RE ]] \
   || die "expected ghcr.io/<owner>/<repo>:<full-lowercase-git-sha>"
-[ -f "$APP_DIR/.env" ] || die "$APP_DIR/.env is missing (see bootstrap-server.sh step 3)"
 mkdir -p "$APP_DIR/releases"
 
 previous_tag=""
@@ -35,7 +38,7 @@ rollback() {
   if [ -n "$previous_tag" ] && [ "$previous_tag" != "$IMAGE_TAG" ]; then
     printf '\033[1;31mDeployment failed (exit %s) — rolling back to %s\033[0m\n' \
       "$status" "$previous_tag" >&2
-    IMAGE_TAG="$previous_tag" "${COMPOSE[@]}" up -d --wait api || true
+    IMAGE_TAG="$previous_tag" "${COMPOSE[@]}" up -d --wait --remove-orphans || true
   else
     printf '\033[1;31mDeployment failed and no previous release to roll back to\033[0m\n' >&2
   fi
@@ -57,7 +60,7 @@ export IMAGE_TAG
 log "Running one-shot database migration"
 "${COMPOSE[@]}" run --rm migrate
 
-log "Starting new API version (start-first order, health-gated)"
+log "Starting API and background services (health-gated)"
 "${COMPOSE[@]}" up -d --wait --remove-orphans
 
 log "Verifying deployment"

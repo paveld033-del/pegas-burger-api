@@ -6,6 +6,7 @@ import { check } from "k6";
 
 export const BASE_URL = __ENV.BASE_URL || "http://localhost:8000";
 export const GRAPHQL_URL = `${BASE_URL}/graphql`;
+export const HOST_HEADER = __ENV.HOST_HEADER || null;
 
 export const CURRENT_USER = open("./operations/current-user.graphql");
 export const USERS_CONNECTION = open("./operations/users-connection.graphql");
@@ -16,6 +17,7 @@ export const LOGIN = open("./operations/login.graphql");
 
 export function gql(query, variables = {}, token = null, operationName = null) {
   const headers = { "Content-Type": "application/json" };
+  if (HOST_HEADER) headers.Host = HOST_HEADER;
   if (token) headers["Authorization"] = `Bearer ${token}`;
   const body = { query, variables };
   const params = { headers };
@@ -29,6 +31,7 @@ export function gql(query, variables = {}, token = null, operationName = null) {
 // Persisted-operation variant: send only the sha256 hash (production mode).
 export function gqlPersisted(sha256, variables = {}, token = null, operationName = null) {
   const headers = { "Content-Type": "application/json" };
+  if (HOST_HEADER) headers.Host = HOST_HEADER;
   if (token) headers["Authorization"] = `Bearer ${token}`;
   const body = {
     variables,

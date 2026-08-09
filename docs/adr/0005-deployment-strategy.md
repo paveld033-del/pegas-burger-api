@@ -1,4 +1,4 @@
-# ADR 0005: Compose on a VPS with health-gated start-first deploys
+# ADR 0005: Compose on a VPS with health-gated deploys
 
 Status: accepted · Date: 2026-08-02
 
@@ -12,19 +12,20 @@ Deployment = GitHub Actions → SSH → `deploy.sh <image:git-sha>`:
 
 1. pull immutable image (Git-SHA tag; `latest` refused by the script),
 2. one-shot `migrate` job (expand/contract migrations),
-3. `docker compose up -d --wait` with `update_config.order: start-first`,
+3. `docker compose up -d --wait`,
 4. readiness + version verification (`verify-deployment.sh`),
 5. failure → automatic rollback to the previous recorded release.
 
 Release history (last 10 tags) is kept in `/opt/pegas/releases/history`.
 
 ## Honest limitation
-This is a **near-zero-downtime rolling replace**, not blue-green: for a short
-window old and new replicas serve traffic simultaneously (which
-expand/contract migrations must — and do — tolerate). A brief blip is
-possible if both replicas restart between Traefik health probes. True
-blue-green (two full stacks + router switch) was rejected for the base
-template as double-RAM complexity with marginal benefit at this scale.
+Compose waits for container health but does not implement Swarm's
+`update_config.order: start-first`; it cannot promise a rolling replacement or
+zero downtime. Two API replicas make runtime process failures less disruptive,
+and Traefik removes an unready replica from routing. A deployment can still
+briefly interrupt traffic on this single VPS. True zero-downtime deployments
+require an orchestrator and at least two hosts behind an external load
+balancer.
 
 ## Migration path
 The same image and health checks work unchanged under Docker Swarm or

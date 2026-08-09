@@ -11,6 +11,7 @@ import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from redis.asyncio import Redis, from_url
 
 from app.bootstrap import Container
 from app.core.config import Settings, get_settings
@@ -18,6 +19,7 @@ from app.core.db import Database
 from app.core.health import build_health_router
 from app.core.http import install_http_middleware
 from app.core.logging import configure_logging, get_logger
+from app.core.sentry import setup_sentry
 from app.core.telemetry import setup_telemetry
 from app.graphql.guard import GraphQLGuardMiddleware
 from app.graphql.operation_registry import OperationRegistry
@@ -47,7 +49,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
 
     database = Database(settings)
-    container = Container(settings=settings, database=database)
+    redis: Redis | None = (
+        from_url(settings.redis_url)  # type: ignore[no-untyped-call]
+        if settings.redis_url
+        else None
+    )
+    container = Container(settings=settings, database=database, redis=redis)
     registry = _load_operation_registry(settings)
 
     @asynccontextmanager
@@ -68,6 +75,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         finally:
             await app.state.http_client.aclose()
             await database.dispose()
+            if redis is not None:
+                await redis.aclose()
             logger.info("application_stopped")
 
     app = FastAPI(
@@ -93,7 +102,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     install_http_middleware(app)
 
     app.include_router(
-        build_health_router(database, version=settings.app_version, git_sha=settings.git_sha)
+        build_health_router(
+            database,
+            version=settings.app_version,
+            git_sha=settings.git_sha,
+            redis=redis,
+        )
     )
     app.include_router(build_graphql_router(container, known_operations=registry.known_names))
 
@@ -101,6 +115,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(GraphQLGuardMiddleware, settings=settings, registry=registry)
 
     setup_telemetry(app, settings, database)
+    setup_sentry(settings)
 
     app.state.container = container
     return app

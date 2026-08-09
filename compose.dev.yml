@@ -10,6 +10,10 @@ services:
         "--reload", "--reload-dir", "/app/src",
       ]
     environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-pegas}:${POSTGRES_PASSWORD:-pegas}@postgres:5432/${POSTGRES_DB:-pegas}
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/1
+      CELERY_RESULT_BACKEND: redis://redis:6379/2
       ENVIRONMENT: development
       DEBUG: "true"
       LOG_JSON: "false"
@@ -21,8 +25,28 @@ services:
       - ./graphql/operations:/app/graphql/operations:ro
     ports:
       - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
 
   postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-pegas}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pegas}
+      POSTGRES_DB: ${POSTGRES_DB:-pegas}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-pegas} -d ${POSTGRES_DB:-pegas}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - backend
+    restart: unless-stopped
     ports:
       - "5432:5432"
 
@@ -41,3 +65,6 @@ services:
       - backend
     restart: "no"
     profiles: ["tools"]
+
+volumes:
+  postgres-data:

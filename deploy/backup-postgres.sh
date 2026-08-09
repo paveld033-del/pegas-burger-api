@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Compressed logical backup of the production database with retention.
+# Compressed logical backup of an external production PostgreSQL database.
 # Run manually or from cron, e.g.:
 #   0 3 * * * /opt/pegas/backup-postgres.sh >> /opt/pegas/backups/backup.log 2>&1
 set -Eeuo pipefail
@@ -13,7 +13,11 @@ set -a
 . "$APP_DIR/.env"
 set +a
 
-COMPOSE=(docker compose -f "$APP_DIR/compose.yml" -f "$APP_DIR/compose.prod.yml" --env-file "$APP_DIR/.env")
+POSTGRES_CLIENT_IMAGE="${POSTGRES_CLIENT_IMAGE:-postgres:17-alpine}"
+DATABASE_DSN="${DATABASE_URL/postgresql+psycopg/postgresql}"
+
+[ "$DATABASE_DSN" != "$DATABASE_URL" ] \
+  || { echo "DATABASE_URL must use the postgresql+psycopg scheme" >&2; exit 1; }
 
 timestamp=$(date -u +%Y%m%dT%H%M%SZ)
 target="$BACKUP_DIR/pegas-${timestamp}.dump"
@@ -22,13 +26,14 @@ mkdir -p "$BACKUP_DIR"
 
 echo "==> Dumping database to $target"
 # Custom format (-Fc): compressed, supports selective/parallel restore.
-"${COMPOSE[@]}" exec -T postgres pg_dump \
-  -U "${POSTGRES_USER:-pegas}" -d "${POSTGRES_DB:-pegas}" -Fc > "$target"
+docker run --rm "$POSTGRES_CLIENT_IMAGE" \
+  pg_dump --dbname="$DATABASE_DSN" -Fc > "$target"
 
 [ -s "$target" ] || { echo "backup file is empty" >&2; rm -f "$target"; exit 1; }
 
 echo "==> Verifying archive is readable"
-"${COMPOSE[@]}" exec -T postgres pg_restore --list /dev/stdin < "$target" >/dev/null
+docker run --rm -i "$POSTGRES_CLIENT_IMAGE" \
+  pg_restore --list /dev/stdin < "$target" >/dev/null
 
 chmod 600 "$target"
 

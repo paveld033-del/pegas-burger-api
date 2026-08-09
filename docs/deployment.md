@@ -12,7 +12,7 @@ sequenceDiagram
     GH->>S: SSH: ./deploy.sh ghcr.io/owner/repo:<git-sha>
     S->>R: docker login (read-only PAT) + pull
     S->>S: one-shot migrate job (alembic upgrade head)
-    S->>S: compose up -d --wait (start-first, health-gated)
+    S->>S: compose up -d --wait (health-gated)
     S->>S: verify-deployment.sh (readiness + gitSha match)
     S-->>GH: exit code
     GH->>S: on failure → deploy.sh auto-rolled back already
@@ -22,10 +22,17 @@ sequenceDiagram
 ## 1. Provision the server (once)
 
 ```bash
-# as root on a fresh Ubuntu 22.04/24.04
+# On a fresh Ubuntu 22.04/24.04/26.04, create a dedicated key for GitHub Actions.
+# Keep the private half on your workstation and later put it in PROD_SSH_KEY.
+ssh-keygen -t ed25519 -f ~/.ssh/pegas-deploy -C "pegas-github-actions"
 curl -fsSLO https://raw.githubusercontent.com/<owner>/<repo>/main/deploy/bootstrap-server.sh
-bash bootstrap-server.sh
+sudo env DEPLOY_SSH_PUBLIC_KEY="$(cat ~/.ssh/pegas-deploy.pub)" bash bootstrap-server.sh
 ```
+
+`DEPLOY_SSH_PUBLIC_KEY` is important for EC2 and other cloud images that make
+the initial instance key available through cloud-init instead of
+`authorized_keys`. It installs the dedicated public key for the `deploy`
+account; do not reuse the personal EC2 key in GitHub.
 
 What it does (idempotent): installs Docker Engine + Compose plugin from the
 official repo, creates a `deploy` user in the `docker` group, creates
@@ -55,12 +62,16 @@ ssh deploy@HOST 'chmod +x /opt/pegas/*.sh'
 Create `/opt/pegas/.env` (mode 600) from [.env.example](../.env.example):
 
 ```bash
-POSTGRES_PASSWORD=$(openssl rand -hex 24)
+# Use the direct connection URL from Supabase. Keep sslmode=require.
+DATABASE_URL=postgresql+psycopg://<user>:<password>@<host>:<port>/<database>?sslmode=require
 JWT_SECRET_KEYS=["<python -c 'import secrets;print(secrets.token_urlsafe(48))'>"]
 APP_DOMAIN=api.example.com
 ACME_EMAIL=ops@example.com
 CORS_ORIGINS=["https://app.example.com"]
 APP_VERSION=0.1.0
+API_REPLICAS=2
+CELERY_WORKER_REPLICAS=1
+CELERY_WORKER_CONCURRENCY=1
 ```
 
 ## 4. GitHub configuration
@@ -113,10 +124,18 @@ arithmetic in [database.md](database.md).
 
 ## Zero-downtime honesty
 
-`update_config.order: start-first` + health-gated `--wait` gives a rolling
-replace with overlap — in practice no dropped requests, but this template does
-not claim formal blue-green guarantees (see
-[ADR 0005](adr/0005-deployment-strategy.md)).
+`docker compose up` waits for container health, but it is not an orchestrator
+and does not honour Swarm's `update_config.order: start-first`. Two API
+replicas reduce the chance that a single process restart interrupts all
+traffic, yet Compose alone cannot promise a zero-downtime rolling replacement.
+For that guarantee, move the production deployment to Docker Swarm, Nomad, or
+Kubernetes, with at least two VPS hosts behind an external load balancer.
+
+## Validation
+
+The repeatable CI, observability, load, backup, and recovery gates are listed
+in [production-validation.md](production-validation.md). Run destructive load
+and restore checks only against a disposable production-like environment.
 
 One VPS is still a single point of failure: its host, network, Traefik and
 PostgreSQL can all become unavailable together. For high availability, run at

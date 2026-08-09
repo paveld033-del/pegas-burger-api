@@ -18,10 +18,12 @@ disposable environment with production-like data volume.
 | `baseline.js` | Realistic mixed workload; the reference numbers | `k6 run -e VUS=20 -e DURATION=5m load-tests/graphql/baseline.js` |
 | `stress.js` | Staged ramp to find the ceiling | `k6 run -e MAX_VUS=200 load-tests/graphql/stress.js` |
 | `spike.js` | Sudden 10x burst + recovery check | `k6 run -e SPIKE_VUS=150 load-tests/graphql/spike.js` |
+| `soak.js` | Sustained traffic: latency/memory/connection leak detection | `k6 run -e LOAD_TEST_TARGET=disposable load-tests/graphql/soak.js` |
 | `complexity-guard.js` | Cost limits hold under load; rejections are cheap | `k6 run load-tests/graphql/complexity-guard.js` |
 
 All parameters are environment variables: `BASE_URL`, `VUS`, `DURATION`,
-`MAX_VUS`, `SPIKE_VUS`, `SEED_USERS`.
+`MAX_VUS`, `SPIKE_VUS`, `SEED_USERS`. `HOST_HEADER` is optional and lets an
+internal Docker test use the public hostname accepted by `ALLOWED_HOSTS`.
 
 ## What the scripts get right about GraphQL
 
@@ -63,3 +65,19 @@ All parameters are environment variables: `BASE_URL`, `VUS`, `DURATION`,
 - The login path is intentionally excluded from high-VU loops: Argon2 is
   CPU-heavy by design and login is rate-limited; hammering it measures the
   throttle, not the API.
+
+## Database capacity probe
+
+`../postgres/pgbench.sh` measures PostgreSQL connection and simple read
+capacity independently from the API. It refuses to start unless
+`LOAD_TEST_TARGET=disposable` is explicit. Its optional initialization creates
+`pgbench_*` tables, so use a separate disposable database/project only:
+
+```bash
+export TEST_DATABASE_URL='postgresql://.../loadtest'
+LOAD_TEST_TARGET=disposable PG_BENCH_INITIALIZE=yes ../postgres/pgbench.sh
+LOAD_TEST_TARGET=disposable PG_BENCH_CLIENTS=20 ../postgres/pgbench.sh
+```
+
+When the disposable database is reachable only through a Docker network, set
+`PG_BENCH_DOCKER_NETWORK=<network-name>` as well.

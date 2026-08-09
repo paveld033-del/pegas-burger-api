@@ -5,8 +5,12 @@
 set -Eeuo pipefail
 
 APP_DIR="${APP_DIR:-/opt/pegas}"
+[ -f "$APP_DIR/.env" ] || { echo "$APP_DIR/.env is missing" >&2; exit 1; }
 RELEASES_FILE="$APP_DIR/releases/history"
 COMPOSE=(docker compose -f "$APP_DIR/compose.yml" -f "$APP_DIR/compose.prod.yml" --env-file "$APP_DIR/.env")
+if grep -qx 'OBSERVABILITY_ENABLED=true' "$APP_DIR/.env"; then
+  COMPOSE+=(--profile observability)
+fi
 
 TARGET="${1:-}"
 IMAGE_REF_RE='^ghcr\.io/[a-zA-Z0-9._-]+/[a-zA-Z0-9._-]+:[0-9a-f]{40}$'
@@ -29,7 +33,7 @@ fi
 
 echo "==> Rolling back to $TARGET"
 export IMAGE_TAG="$TARGET"
-"${COMPOSE[@]}" up -d --wait api
+"${COMPOSE[@]}" up -d --wait --remove-orphans
 "$APP_DIR/verify-deployment.sh" "$TARGET"
 echo "$TARGET" >> "$RELEASES_FILE"
 echo "==> Rollback to $TARGET complete"

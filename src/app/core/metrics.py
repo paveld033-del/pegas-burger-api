@@ -33,3 +33,8 @@ GRAPHQL_DURATION = Histogram(
 
 DB_POOL_CHECKED_OUT = Gauge("db_pool_connections_checked_out", "DB pool connections in use")
 DB_POOL_SIZE = Gauge("db_pool_size", "DB pool size")
+CELERY_QUEUE_DEPTH = Gauge(
+    "celery_queue_depth",
+    "Tasks waiting in a Celery Redis queue (does not include active tasks)",
+    labelnames=("queue",),
+)

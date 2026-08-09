@@ -1,7 +1,7 @@
 # pegas-burger-api
 
 Production-ready **GraphQL backend template**: FastAPI + Strawberry GraphQL,
-pragmatic Clean Architecture in a modular monolith, PostgreSQL 17,
+pragmatic Clean Architecture in a modular monolith, managed PostgreSQL 17,
 Docker/Traefik deployment to any VPS (Hetzner-class), full CI/CD on GitHub
 Actions. Built for thousands of active users on one server with a clean path
 to horizontal scale — no premature microservices, no cargo-cult
@@ -124,16 +124,19 @@ One-time: `deploy/bootstrap-server.sh` (Docker, deploy user, UFW 22/80/443,
 unattended upgrades) → DNS A-record → server `.env` → GitHub environment
 secrets. Then production deploys are: successful `main` image build (with an
 optional approval gate) → immutable `ghcr.io/<owner>/<repo>:<git-sha>` → SSH →
-one-shot migration → health-gated start-first replace → verification → smoke
+one-shot migration → health-gated Compose replacement → verification → smoke
 test; any failure auto-rolls back to the previous release. Full guide:
 [docs/deployment.md](docs/deployment.md) · operations:
 [docs/runbook.md](docs/runbook.md) (logs, scaling, backups+restore,
 cert issues, connection exhaustion, secret rotation).
 
+Operational validation and capacity test gates are in
+[docs/production-validation.md](docs/production-validation.md).
+
 ## Scaling
 
 Stage 1: this template (2 replicas, one VPS) → Stage 2: separate/managed
-PostgreSQL, PgBouncer, Redis profile → Stage 3: multi-server via
+PostgreSQL, PgBouncer, Redis and Celery workers → Stage 3: multi-server via
 Swarm/Nomad/K8s (same image, same health checks) → Stage 4: extract a module
 only with proof. Read [docs/scaling.md](docs/scaling.md) before buying
 anything.

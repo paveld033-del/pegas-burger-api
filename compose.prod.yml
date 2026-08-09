@@ -5,6 +5,25 @@
 #   docker compose -f compose.yml -f compose.prod.yml up -d --wait
 #
 # Secrets come from /opt/pegas/.env on the server — never from this file.
+x-runtime-environment: &runtime-environment
+  DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL to the external PostgreSQL URL}
+  REDIS_URL: redis://redis:6379/0
+  CELERY_BROKER_URL: redis://redis:6379/1
+  CELERY_RESULT_BACKEND: redis://redis:6379/2
+  CELERY_TASK_TIME_LIMIT_SECONDS: ${CELERY_TASK_TIME_LIMIT_SECONDS:-300}
+  ENVIRONMENT: production
+  LOG_JSON: "true"
+  GRAPHQL_IDE_ENABLED: "false"
+  GRAPHQL_ALLOW_INTROSPECTION: "false"
+  GRAPHQL_TRUSTED_DOCUMENTS_ONLY: "true"
+  GRAPHQL_REQUIRE_OPERATION_NAME: "true"
+  ALLOWED_HOSTS: '["${APP_DOMAIN:?set APP_DOMAIN}"]'
+  CORS_ORIGINS: ${CORS_ORIGINS:-[]}
+  JWT_SECRET_KEYS: ${JWT_SECRET_KEYS:?set JWT_SECRET_KEYS}
+  APP_VERSION: ${APP_VERSION:-0.1.0}
+  SENTRY_DSN: ${SENTRY_DSN:-}
+  SENTRY_TRACES_SAMPLE_RATE: ${SENTRY_TRACES_SAMPLE_RATE:-0.1}
+
 services:
   traefik:
     image: traefik:v3.5
@@ -47,20 +66,12 @@ services:
     image: ${IMAGE_TAG:?set IMAGE_TAG to an immutable ghcr.io tag}
     build: !reset null
     deploy:
-      replicas: 2
-      update_config:
-        order: start-first
+      replicas: ${API_REPLICAS:-2}
     environment:
-      ENVIRONMENT: production
-      LOG_JSON: "true"
-      GRAPHQL_IDE_ENABLED: "false"
-      GRAPHQL_ALLOW_INTROSPECTION: "false"
-      GRAPHQL_TRUSTED_DOCUMENTS_ONLY: "true"
-      GRAPHQL_REQUIRE_OPERATION_NAME: "true"
-      ALLOWED_HOSTS: '["${APP_DOMAIN:?set APP_DOMAIN}"]'
-      CORS_ORIGINS: ${CORS_ORIGINS:-[]}
-      JWT_SECRET_KEYS: ${JWT_SECRET_KEYS:?set JWT_SECRET_KEYS}
-      APP_VERSION: ${APP_VERSION:-0.1.0}
+      <<: *runtime-environment
+    depends_on:
+      redis:
+        condition: service_healthy
     labels:
       - traefik.enable=true
       - traefik.http.routers.api.rule=Host(`${APP_DOMAIN}`)
@@ -91,25 +102,141 @@ services:
 
   # One-shot migration job — run BEFORE switching traffic:
   #   docker compose -f compose.yml -f compose.prod.yml run --rm migrate
-  migrate:
+  worker:
     image: ${IMAGE_TAG:?set IMAGE_TAG to an immutable ghcr.io tag}
-    profiles: ["tools"]
-    command: ["alembic", "upgrade", "head"]
+    build: !reset null
+    command:
+      [
+        "celery", "-A", "app.worker.celery_app", "worker", "--loglevel=INFO",
+        "--concurrency=${CELERY_WORKER_CONCURRENCY:-1}", "--max-tasks-per-child=1000",
+        "--hostname=worker@%h",
+      ]
     environment:
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-pegas}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-pegas}
+      <<: *runtime-environment
     depends_on:
-      postgres:
+      redis:
+        condition: service_healthy
+    deploy:
+      replicas: ${CELERY_WORKER_REPLICAS:-1}
+    stop_grace_period: 45s
+    healthcheck:
+      disable: true
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+
+  beat:
+    image: ${IMAGE_TAG:?set IMAGE_TAG to an immutable ghcr.io tag}
+    build: !reset null
+    command:
+      ["celery", "-A", "app.worker.celery_app", "beat", "--loglevel=INFO", "--schedule=/tmp/celerybeat-schedule"]
+    environment:
+      <<: *runtime-environment
+    depends_on:
+      redis:
+        condition: service_healthy
+    # Exactly one scheduler: two Beat processes would enqueue duplicate jobs.
+    healthcheck:
+      disable: true
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+
+  flower:
+    image: ${IMAGE_TAG:?set IMAGE_TAG to an immutable ghcr.io tag}
+    build: !reset null
+    command:
+      ["celery", "-A", "app.worker.celery_app", "flower", "--port=5555", "--persistent=False"]
+    environment:
+      <<: *runtime-environment
+    depends_on:
+      redis:
+        condition: service_healthy
+    # Flower is intentionally internal-only; a metrics collector joins backend.
+    expose:
+      - "5555"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:5555/metrics"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.88.0
+    profiles: ["observability"]
+    command: ["--redis.addr=redis://redis:6379"]
+    depends_on:
+      redis:
         condition: service_healthy
     networks:
       - backend
     security_opt:
       - no-new-privileges:true
-    restart: "no"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    restart: unless-stopped
 
-  postgres:
+  alloy:
+    image: grafana/alloy:v1.18.0
+    profiles: ["observability"]
+    command: ["run", "--storage.path=/var/lib/alloy", "/etc/alloy/config.alloy"]
     environment:
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
-    # Never publish 5432 in production; backend network only.
+      GRAFANA_LOKI_URL: ${GRAFANA_LOKI_URL:-}
+      GRAFANA_LOKI_USER: ${GRAFANA_LOKI_USER:-}
+      GRAFANA_LOKI_API_KEY: ${GRAFANA_LOKI_API_KEY:-}
+      GRAFANA_PROMETHEUS_REMOTE_WRITE_URL: ${GRAFANA_PROMETHEUS_REMOTE_WRITE_URL:-}
+      GRAFANA_PROMETHEUS_USER: ${GRAFANA_PROMETHEUS_USER:-}
+      GRAFANA_PROMETHEUS_API_KEY: ${GRAFANA_PROMETHEUS_API_KEY:-}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./observability/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - alloy-data:/var/lib/alloy
+    networks:
+      - backend
+    depends_on:
+      redis-exporter:
+        condition: service_started
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+
+  migrate:
+    image: ${IMAGE_TAG:?set IMAGE_TAG to an immutable ghcr.io tag}
+    profiles: ["tools"]
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL to the external PostgreSQL URL}
+    networks:
+      - backend
+    security_opt:
+      - no-new-privileges:true
+    restart: "no"
 
   redis:
     security_opt:
@@ -117,3 +244,4 @@ services:
 
 volumes:
   letsencrypt:
+  alloy-data:

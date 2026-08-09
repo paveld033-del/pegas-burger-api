@@ -116,7 +116,11 @@ jobs:
       - name: Validate compose files
         run: |
           docker compose -f compose.yml -f compose.dev.yml config --quiet
-          POSTGRES_PASSWORD=ci IMAGE_TAG=ghcr.io/example/example:ci \
+          DATABASE_URL='postgresql+psycopg://ci:ci@db.example.com:5432/pegas?sslmode=require' IMAGE_TAG=ghcr.io/example/example:ci \
           APP_DOMAIN=ci.example.com ACME_EMAIL=ci@example.com \
           JWT_SECRET_KEYS='["ci-only-0123456789abcdef0123456789abcdef"]' \
           docker compose -f compose.yml -f compose.prod.yml config --quiet
+          DATABASE_URL='postgresql+psycopg://ci:ci@db.example.com:5432/pegas?sslmode=require' IMAGE_TAG=ghcr.io/example/example:ci \
+          APP_DOMAIN=ci.example.com ACME_EMAIL=ci@example.com \
+          JWT_SECRET_KEYS='["ci-only-0123456789abcdef0123456789abcdef"]' \
+          docker compose -f compose.yml -f compose.prod.yml --profile observability config --quiet

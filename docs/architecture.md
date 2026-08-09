@@ -11,9 +11,12 @@ graph LR
     Browser[Web / Mobile client] -->|HTTPS| Traefik
     Traefik -->|/graphql| API1[API replica 1]
     Traefik -->|/graphql| API2[API replica 2]
-    API1 --> PG[(PostgreSQL)]
+    API1 --> PG[(Managed PostgreSQL)]
     API2 --> PG
-    API1 -.optional.-> Redis[(Redis)]
+    API1 --> Redis[(Redis)]
+    API2 --> Redis
+    Worker[Celery workers] --> Redis
+    Beat[Celery Beat] --> Redis
     Prometheus[Prometheus] -->|/metrics| API1
     Traefik -->|/health/ready| API1
 ```
@@ -27,18 +30,29 @@ graph TB
             T[Traefik 3<br/>TLS, rate limit, headers]
             A1[api ×2 replicas<br/>Uvicorn, non-root, read-only fs]
             M[migrate one-shot job<br/>alembic upgrade head]
-            P[(postgres:17)]
-            R[(redis:7 — profile)]
+            R[(redis:7<br/>queue broker, result backend, throttle)]
+            W[Celery worker x N]
+            B[Celery Beat x 1]
+            F[Flower<br/>internal metrics :5555]
         end
+    end
+    subgraph DBP[Managed database provider]
+        P[(PostgreSQL)]
     end
     Internet((Internet)) -->|80/443 only| T
     T --> A1
     A1 --> P
+    A1 --> R
+    W --> R
+    B --> R
     M --> P
 ```
 
-Only Traefik publishes ports. PostgreSQL and Redis are unreachable from the
-internet by construction, not by configuration discipline.
+Only Traefik publishes ports. PostgreSQL is external and reached over TLS with
+the provider connection URL. Redis is internal-only and is used for the
+Celery broker, task result backend, and shared login throttle; it is never
+published to the internet. Flower exposes worker/task Prometheus metrics only
+inside the Docker network on port 5555.
 
 ## Layers and dependency rule
 

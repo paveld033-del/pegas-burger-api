@@ -1,0 +1,42 @@
+groups:
+  - name: pegas-availability
+    rules:
+      - alert: PegasApiUnavailable
+        expr: up{job="pegas",service="api"} < 1
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: An API replica is unreachable by the metrics collector.
+
+      - alert: PegasWorkerUnavailable
+        expr: sum(flower_worker_online{job="pegas"}) < 1
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: No Celery worker is online.
+
+      - alert: PegasQueueBacklog
+        expr: max(celery_queue_depth{job="pegas"}) > 100
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Celery queue has over 100 waiting tasks for five minutes.
+
+      - alert: PegasTaskFailures
+        expr: sum(increase(flower_events_total{job="pegas",type="task-failed"}[5m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Celery task failures were observed.
+
+      - alert: PegasRedisMemoryHigh
+        expr: max(redis_memory_used_bytes{job="pegas"}) / max(redis_memory_max_bytes{job="pegas"}) > 0.85
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: Redis has used over 85 percent of its configured memory.

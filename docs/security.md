@@ -43,7 +43,8 @@ auto-rolls back instead of serving traffic insecurely.
 TLS terminates at Traefik (Let's Encrypt, auto-renew), HTTP→HTTPS redirect,
 HSTS + nosniff + frame-deny + referrer-policy headers, per-IP rate limit,
 request-body buffering cap. The API container publishes **no** host port;
-PostgreSQL/Redis live on the internal network only; UFW allows 22/80/443.
+production PostgreSQL is reached over TLS at its managed provider and Redis
+lives on the internal network only; UFW allows 22/80/443.
 
 ## Containers & host
 

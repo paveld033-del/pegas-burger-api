@@ -61,6 +61,7 @@ jobs:
             BASE_URL="https://raw.githubusercontent.com/${{ github.repository }}/${DEPLOY_SHA}"
             mkdir -p "$RELEASE_DIR"
             fetch() {
+              mkdir -p "$(dirname "$RELEASE_DIR/$2")"
               curl --fail --silent --show-error --location "$BASE_URL/$1" -o "$RELEASE_DIR/$2"
             }
 
@@ -68,6 +69,9 @@ jobs:
             fetch compose.prod.yml compose.prod.yml
             install -m 0644 "$RELEASE_DIR/compose.yml" "$APP_DIR/compose.yml"
             install -m 0644 "$RELEASE_DIR/compose.prod.yml" "$APP_DIR/compose.prod.yml"
+            fetch observability/alloy/config.alloy observability/alloy/config.alloy
+            install -D -m 0644 "$RELEASE_DIR/observability/alloy/config.alloy" \
+              "$APP_DIR/observability/alloy/config.alloy"
             for script in deploy.sh rollback.sh verify-deployment.sh backup-postgres.sh restore-postgres.sh; do
               fetch "deploy/$script" "$script"
               install -m 0755 "$RELEASE_DIR/$script" "$APP_DIR/$script"
