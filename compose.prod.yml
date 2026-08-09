@@ -74,6 +74,9 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+    healthcheck:
+      test:
+        ["CMD", "curl", "-fsS", "-H", "Host: ${APP_DOMAIN}", "http://localhost:8000/health/ready"]
     labels:
       - traefik.enable=true
       - traefik.http.routers.api.rule=Host(`${APP_DOMAIN}`)
