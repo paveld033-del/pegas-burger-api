@@ -11,6 +11,7 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from app.core.config import get_settings
+from app.core.database_url import normalize_async_postgres_url
 from app.core.db import Base
 
 # Import every module that defines tables so Base.metadata is complete.
@@ -28,7 +29,9 @@ target_metadata = Base.metadata
 def _database_url() -> str:
     # Explicit env var wins (used by tests and the one-shot migration job);
     # otherwise fall back to the application settings.
-    return os.environ.get("DATABASE_URL") or get_settings().database_url
+    return normalize_async_postgres_url(
+        os.environ.get("DATABASE_URL") or get_settings().database_url
+    )
 
 
 def run_migrations_offline() -> None:

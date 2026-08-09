@@ -8,8 +8,10 @@ fails fast instead of serving traffic insecurely.
 from functools import lru_cache
 from typing import Literal, Self
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from app.core.database_url import normalize_async_postgres_url
 
 Environment = Literal["development", "test", "production"]
 
@@ -87,6 +89,11 @@ class Settings(BaseSettings):
     otel_sample_ratio: float = 0.1
     sentry_dsn: str | None = None
     sentry_traces_sample_rate: float = Field(default=0.1, ge=0.0, le=1.0)
+
+    @field_validator("database_url")
+    @classmethod
+    def _normalize_database_url(cls, value: str) -> str:
+        return normalize_async_postgres_url(value)
 
     @property
     def is_production(self) -> bool:

@@ -29,6 +29,12 @@ def test_valid_production_config_passes():
     assert settings.is_production
 
 
+@pytest.mark.parametrize("scheme", ["postgres://", "postgresql://"])
+def test_standard_postgres_url_is_normalized_for_async_psycopg(scheme):
+    settings = make_test_settings(database_url=f"{scheme}app:pass@db:5432/app")
+    assert settings.database_url == "postgresql+psycopg://app:pass@db:5432/app"
+
+
 @pytest.mark.parametrize(
     "overrides",
     [
