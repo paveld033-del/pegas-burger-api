@@ -80,9 +80,10 @@ Repo → Settings:
 
 - **Environments**: `production` (add *required reviewers* for a manual
   approval gate).
-- **Environment secrets**: `PROD_SSH_HOST`, `PROD_SSH_USER` (=`deploy`),
-  `PROD_SSH_KEY` (private key), `GHCR_PULL_TOKEN` (fine-grained PAT,
-  `read:packages` only).
+- **Environment secrets**: `PROD_SSH_HOST`, `PROD_SSH_USER` (=`deploy`) and
+  `PROD_SSH_KEY` (private key). The workflow uses its ephemeral,
+  repository-scoped `GITHUB_TOKEN` with `packages: read` to pull from GHCR;
+  no long-lived registry PAT is needed.
 - **Environment variables**: `PROD_DOMAIN`.
 
 ## 5. Deploy

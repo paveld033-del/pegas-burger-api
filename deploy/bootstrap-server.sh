@@ -111,8 +111,8 @@ Bootstrap complete. Next steps (see docs/deployment.md for details):
  3. Create ${APP_DIR}/.env with production values (DATABASE_URL from the
     managed PostgreSQL provider, JWT_SECRET_KEYS, APP_DOMAIN, ACME_EMAIL, ...).
     chmod 600 it.
- 4. In GitHub: set Environment secrets PROD_SSH_HOST/USER/KEY and
-    GHCR_PULL_TOKEN (a fine-grained PAT with read:packages only).
+ 4. In GitHub: set Environment secrets PROD_SSH_HOST/USER/KEY. The deploy
+    workflow uses its ephemeral repository-scoped GitHub token for GHCR pulls.
  5. Verify you can SSH as '${DEPLOY_USER}' with your key, and ONLY THEN
     disable password authentication in /etc/ssh/sshd_config.
 EOF
