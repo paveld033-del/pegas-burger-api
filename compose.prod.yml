@@ -81,6 +81,8 @@ services:
       - traefik.http.services.api.loadbalancer.server.port=8000
       - traefik.http.services.api.loadbalancer.healthcheck.path=/health/ready
       - traefik.http.services.api.loadbalancer.healthcheck.interval=10s
+      # FastAPI's trusted-host middleware requires the public host here too.
+      - traefik.http.services.api.loadbalancer.healthcheck.headers.Host=${APP_DOMAIN}
       # Security headers at the edge.
       - traefik.http.middlewares.api-headers.headers.stsSeconds=63072000
       - traefik.http.middlewares.api-headers.headers.stsIncludeSubdomains=true
