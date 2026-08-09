@@ -27,7 +27,8 @@ x-runtime-environment: &runtime-environment
 
 services:
   traefik:
-    image: traefik:v3.5
+    # v3.6.25 supports the Docker API required by Docker Engine 29.
+    image: traefik:v3.6.25
     command:
       - --providers.docker=true
       - --providers.docker.exposedbydefault=false
