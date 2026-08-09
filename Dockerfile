@@ -30,9 +30,19 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # ---------------------------------------------------------------------------
 FROM python:3.14-slim AS runtime
 
-# curl is required by the container healthcheck only.
+# curl is required by the container healthcheck only. The final image runs the
+# prebuilt application virtualenv, so it does not need base-image packaging
+# tooling (or its vendored dependencies) at runtime.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl \
+    && rm -rf /usr/local/lib/python3.14/ensurepip \
+        /usr/local/lib/python3.14/site-packages/pip \
+        /usr/local/lib/python3.14/site-packages/pip-*.dist-info \
+        /usr/local/lib/python3.14/site-packages/setuptools \
+        /usr/local/lib/python3.14/site-packages/setuptools-*.dist-info \
+        /usr/local/lib/python3.14/site-packages/pkg_resources \
+        /usr/local/lib/python3.14/site-packages/msgpack \
+        /usr/local/lib/python3.14/site-packages/msgpack-*.dist-info \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system --gid 1001 app \
     && useradd --system --uid 1001 --gid app --no-create-home app
