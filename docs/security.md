@@ -32,7 +32,7 @@ a correlation ID.
 
 ## Configuration safety
 
-`Settings` refuses to start staging/production with: debug on, short/example
+`Settings` refuses to start production with: debug on, short/example
 JWT keys, example DB password, wildcard CORS with credentials, GraphQL IDE
 enabled, trusted-documents off (prod), anonymous operations allowed (prod),
 insecure refresh cookie. A misconfigured deploy fails its health gate and

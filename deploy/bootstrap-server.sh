@@ -14,22 +14,26 @@ die() { printf '\033[1;31mERROR: %s\033[0m\n' "$*" >&2; exit 1; }
 
 [ "$(id -u)" -eq 0 ] || die "run as root"
 
+# shellcheck disable=SC1091
+. /etc/os-release
+
 log "Installing Docker Engine + Compose plugin from the official repository"
-if ! command -v docker >/dev/null 2>&1; then
+if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
   apt-get update
-  apt-get install -y ca-certificates curl gnupg
+  apt-get install -y ca-certificates curl gnupg jq
   install -m 0755 -d /etc/apt/keyrings
-  curl -fsSL "https://download.docker.com/linux/$(. /etc/os-release && echo "$ID")/gpg" \
+  curl -fsSL "https://download.docker.com/linux/${ID}/gpg" \
     -o /etc/apt/keyrings/docker.asc
   chmod a+r /etc/apt/keyrings/docker.asc
   echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] \
-https://download.docker.com/linux/$(. /etc/os-release && echo "$ID") \
-$(. /etc/os-release && echo "$VERSION_CODENAME") stable" \
+https://download.docker.com/linux/${ID} \
+${VERSION_CODENAME} stable" \
     > /etc/apt/sources.list.d/docker.list
   apt-get update
   apt-get install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin
 else
-  echo "docker already installed: $(docker --version)"
+  apt-get install -y jq
+  echo "docker and Compose already installed: $(docker --version)"
 fi
 
 log "Creating deploy user '${DEPLOY_USER}'"
@@ -65,12 +69,21 @@ apt-get install -y unattended-upgrades
 dpkg-reconfigure -f noninteractive unattended-upgrades
 
 log "Enabling Docker log rotation"
-cat > /etc/docker/daemon.json <<'JSON'
+daemon_defaults=$(mktemp)
+daemon_merged=$(mktemp)
+cat > "$daemon_defaults" <<'JSON'
 {
   "log-driver": "json-file",
   "log-opts": { "max-size": "20m", "max-file": "5" }
 }
 JSON
+if [ -f /etc/docker/daemon.json ]; then
+  jq -s '.[0] * .[1]' /etc/docker/daemon.json "$daemon_defaults" > "$daemon_merged"
+else
+  cp "$daemon_defaults" "$daemon_merged"
+fi
+install -m 0644 "$daemon_merged" /etc/docker/daemon.json
+rm -f "$daemon_defaults" "$daemon_merged"
 systemctl restart docker
 
 cat <<EOF
@@ -78,8 +91,8 @@ cat <<EOF
 Bootstrap complete. Next steps (see docs/deployment.md for details):
 
  1. DNS: create an A record for your domain pointing to this server's IP.
- 2. Copy compose.yml, compose.prod.yml and deploy/*.sh into ${APP_DIR}
-    (the CI/CD pipeline does this via 'deploy.sh', or use scp the first time).
+ 2. Copy compose.yml, compose.prod.yml and deploy/*.sh into ${APP_DIR} once.
+    Later production deploys synchronize their exact versions from GitHub.
  3. Create ${APP_DIR}/.env with production values (POSTGRES_PASSWORD,
     JWT_SECRET_KEYS, APP_DOMAIN, ACME_EMAIL, ...). chmod 600 it.
  4. In GitHub: set Environment secrets PROD_SSH_HOST/USER/KEY and

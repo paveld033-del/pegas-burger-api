@@ -7,8 +7,7 @@ graph LR
         L[lint+mypy] --- G[GraphQL contract] --- T[tests w/ PG17] --- D[docker build check]
     end
     CI -->|merge to main| B[build-image.yml<br/>scan → push :git-sha → provenance+SBOM]
-    B --> ST[deploy-staging.yml<br/>auto, if enabled]
-    REL[GitHub Release vX.Y.Z] --> PROD[deploy-production.yml<br/>environment approval → SSH deploy → smoke]
+    B -->|success on main| PROD[deploy-production.yml<br/>environment approval → SSH deploy → smoke]
     SEC[security.yml<br/>PR + weekly] -.-> PR
 ```
 
@@ -18,9 +17,8 @@ graph LR
 |---|---|---|
 | `ci.yml` | PR, push to main | `uv lock --check` → `uv sync --locked` → ruff check/format → mypy strict → SDL drift + persisted-manifest validation → **breaking-schema gate** (graphql-inspector diff vs main, PR only) → pytest (unit+integration+API) against a PostgreSQL 17 service container with coverage gate 85% → Docker build (no push) + compose validation. Artifacts (junit/coverage) upload on failure; SDL uploads always. |
 | `security.yml` | PR, push, weekly cron | `pip-audit` over the exported lockfile; Trivy filesystem scan (vuln+secret+misconfig) and image scan (HIGH/CRITICAL fail the job); SARIF upload to code scanning; SPDX SBOM artifact. |
-| `build-image.yml` | push to main, tags `v*` | buildx with GHA cache → Trivy scan **before** push → push to GHCR tagged `<git-sha>` (+`latest` alias on main, semver on tags) with BuildKit provenance `mode=max` and SBOM. Production deploys only ever reference the SHA tag. |
-| `deploy-staging.yml` | successful build on main / manual | Skips unless `vars.STAGING_ENABLED == 'true'`. SSH → `deploy.sh` → smoke test with the **persisted** `CurrentUser` hash + version assertion. Concurrency group prevents overlapping deploys. |
-| `deploy-production.yml` | release published / manual dispatch | `production` environment (configure required reviewers for approval), `cancel-in-progress: false`, SSH deploy with automatic rollback inside `deploy.sh`, then external smoke test. |
+| `build-image.yml` | push to main, tags `v*` | buildx with GHA cache → Trivy scan **before** push → push to GHCR tagged `<git-sha>` (and semver tags for releases) with BuildKit provenance `mode=max` and SBOM. Production deploys only ever reference the SHA tag. |
+| `deploy-production.yml` | successful image build on main / manual dispatch | `production` environment (configure required reviewers for approval), `cancel-in-progress: false`, synchronizes the exact Compose and deploy scripts to the VPS, then SSH deploys with automatic rollback and an external smoke test. |
 
 ## Supply-chain hygiene
 

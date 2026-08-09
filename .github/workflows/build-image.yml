@@ -40,7 +40,6 @@ jobs:
           images: ghcr.io/${{ github.repository }}
           tags: |
             type=sha,format=long,prefix=
-            type=raw,value=latest,enable={{is_default_branch}}
             type=semver,pattern={{version}}
           labels: |
             org.opencontainers.image.revision=${{ github.sha }}

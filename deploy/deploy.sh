@@ -15,14 +15,15 @@ APP_DIR="${APP_DIR:-/opt/pegas}"
 COMPOSE=(docker compose -f "$APP_DIR/compose.yml" -f "$APP_DIR/compose.prod.yml" --env-file "$APP_DIR/.env")
 RELEASES_FILE="$APP_DIR/releases/history"
 IMAGE_TAG="${1:-}"
+IMAGE_REF_RE='^ghcr\.io/[a-zA-Z0-9._-]+/[a-zA-Z0-9._-]+:[0-9a-f]{40}$'
 
 log() { printf '\n\033[1;32m==> %s\033[0m\n' "$*"; }
 die() { printf '\033[1;31mERROR: %s\033[0m\n' "$*" >&2; exit 1; }
 
 [ -n "$IMAGE_TAG" ] || die "usage: deploy.sh <image:tag>"
-case "$IMAGE_TAG" in
-  *:latest|*[!a-zA-Z0-9/:._-]*) die "refusing mutable or malformed tag: $IMAGE_TAG" ;;
-esac
+[[ "$IMAGE_TAG" != *:latest ]] || die "refusing mutable tag: $IMAGE_TAG"
+[[ "$IMAGE_TAG" =~ $IMAGE_REF_RE ]] \
+  || die "expected ghcr.io/<owner>/<repo>:<full-lowercase-git-sha>"
 [ -f "$APP_DIR/.env" ] || die "$APP_DIR/.env is missing (see bootstrap-server.sh step 3)"
 mkdir -p "$APP_DIR/releases"
 

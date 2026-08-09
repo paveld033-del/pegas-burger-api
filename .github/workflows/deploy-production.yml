@@ -1,8 +1,10 @@
 name: Deploy production
 
 on:
-  release:
-    types: [published]
+  workflow_run:
+    workflows: ["Build & publish image"]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       git_sha:
@@ -19,6 +21,8 @@ concurrency:
 jobs:
   deploy:
     name: Deploy to production VPS
+    if: >
+      github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     # `production` environment: configure required reviewers in repo
     # Settings → Environments for a manual approval gate.
@@ -26,15 +30,20 @@ jobs:
       name: production
       url: https://${{ vars.PROD_DOMAIN }}
     steps:
-      - name: Resolve image SHA
+      - name: Resolve and validate image SHA
         id: sha
         run: |
+          set -euo pipefail
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "sha=${{ inputs.git_sha }}" >> "$GITHUB_OUTPUT"
+            sha="${{ inputs.git_sha }}"
           else
-            # For release events github.sha is the tagged commit.
-            echo "sha=${{ github.sha }}" >> "$GITHUB_OUTPUT"
+            sha="${{ github.event.workflow_run.head_sha }}"
           fi
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || {
+            echo "git_sha must be a full lowercase 40-character Git SHA" >&2
+            exit 1
+          }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
       - name: Deploy over SSH (pull → migrate → up → verify, rollback on failure)
         uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1
@@ -46,7 +55,25 @@ jobs:
           script_stop: true
           envs: DEPLOY_SHA,GHCR_PULL_TOKEN,GHCR_PULL_USER
           script: |
-            cd /opt/pegas
+            set -euo pipefail
+            APP_DIR=/opt/pegas
+            RELEASE_DIR="$APP_DIR/releases/$DEPLOY_SHA"
+            BASE_URL="https://raw.githubusercontent.com/${{ github.repository }}/${DEPLOY_SHA}"
+            mkdir -p "$RELEASE_DIR"
+            fetch() {
+              curl --fail --silent --show-error --location "$BASE_URL/$1" -o "$RELEASE_DIR/$2"
+            }
+
+            fetch compose.yml compose.yml
+            fetch compose.prod.yml compose.prod.yml
+            install -m 0644 "$RELEASE_DIR/compose.yml" "$APP_DIR/compose.yml"
+            install -m 0644 "$RELEASE_DIR/compose.prod.yml" "$APP_DIR/compose.prod.yml"
+            for script in deploy.sh rollback.sh verify-deployment.sh backup-postgres.sh restore-postgres.sh; do
+              fetch "deploy/$script" "$script"
+              install -m 0755 "$RELEASE_DIR/$script" "$APP_DIR/$script"
+            done
+
+            cd "$APP_DIR"
             ./deploy.sh "ghcr.io/${{ github.repository }}:${DEPLOY_SHA}"
         env:
           DEPLOY_SHA: ${{ steps.sha.outputs.sha }}
@@ -63,7 +90,9 @@ jobs:
           HASH=$(jq -r '.operations[] | select(.name=="CurrentUser") | .sha256' \
             graphql/operations/manifest.json)
           BODY="{\"operationName\":\"CurrentUser\",\"extensions\":{\"persistedQuery\":{\"sha256Hash\":\"$HASH\"}}}"
-          for i in $(seq 1 10); do
+          attempt=0
+          while [ "$attempt" -lt 10 ]; do
+            attempt=$((attempt + 1))
             code=$(curl -s -o /tmp/resp.json -w "%{http_code}" \
               -X POST "https://${{ vars.PROD_DOMAIN }}/graphql" \
               -H "content-type: application/json" -d "$BODY") && [ "$code" = "200" ] && break

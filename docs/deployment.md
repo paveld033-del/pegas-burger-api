@@ -68,19 +68,16 @@ APP_VERSION=0.1.0
 Repo → Settings:
 
 - **Environments**: `production` (add *required reviewers* for a manual
-  approval gate) and optionally `staging`.
+  approval gate).
 - **Environment secrets**: `PROD_SSH_HOST`, `PROD_SSH_USER` (=`deploy`),
   `PROD_SSH_KEY` (private key), `GHCR_PULL_TOKEN` (fine-grained PAT,
   `read:packages` only).
-- **Environment variables**: `PROD_DOMAIN` (and `STAGING_*` +
-  `STAGING_ENABLED=true` if staging exists).
+- **Environment variables**: `PROD_DOMAIN`.
 
 ## 5. Deploy
 
-- **Production**: publish a GitHub Release (tag `vX.Y.Z`) or run the
-  *Deploy production* workflow manually with a full git SHA.
-- **Staging**: automatic after every merge to `main` (when
-  `STAGING_ENABLED=true`).
+- **Production**: after a successful image build for a merge to `main`, or by
+  running the *Deploy production* workflow manually with a full git SHA.
 - **Manual/emergency** from the server:
 
 ```bash
@@ -88,8 +85,9 @@ ssh deploy@HOST
 cd /opt/pegas && ./deploy.sh ghcr.io/<owner>/<repo>:<git-sha>
 ```
 
-The script refuses `:latest` and malformed tags: production always runs an
-immutable Git-SHA reference.
+The scripts accept only `ghcr.io/<owner>/<repo>:<full-git-sha>` and reject
+`:latest`, short SHAs and arbitrary tags: production always runs an immutable
+image reference.
 
 ## 6. Rollback
 
@@ -119,3 +117,8 @@ arithmetic in [database.md](database.md).
 replace with overlap — in practice no dropped requests, but this template does
 not claim formal blue-green guarantees (see
 [ADR 0005](adr/0005-deployment-strategy.md)).
+
+One VPS is still a single point of failure: its host, network, Traefik and
+PostgreSQL can all become unavailable together. For high availability, run at
+least two API hosts behind an external load balancer and use a managed,
+replicated PostgreSQL service with tested point-in-time recovery.

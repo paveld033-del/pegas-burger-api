@@ -100,7 +100,7 @@ diagrams: [docs/architecture.md](docs/architecture.md).
 ## Configuration
 
 Typed `pydantic-settings`; every variable documented in
-[.env.example](.env.example). Startup **refuses** unsafe staging/production
+[.env.example](.env.example). Startup **refuses** unsafe production
 configs (debug on, weak/example secrets, wildcard CORS with credentials,
 GraphQL IDE/introspection on, trusted-documents off, insecure cookies).
 
@@ -122,8 +122,8 @@ GraphQL IDE/introspection on, trusted-documents off, insecure cookies).
 
 One-time: `deploy/bootstrap-server.sh` (Docker, deploy user, UFW 22/80/443,
 unattended upgrades) → DNS A-record → server `.env` → GitHub environment
-secrets. Then production deploys are: publish a GitHub Release (with approval
-gate) → CI-built image `ghcr.io/<owner>/<repo>:<git-sha>` → SSH →
+secrets. Then production deploys are: successful `main` image build (with an
+optional approval gate) → immutable `ghcr.io/<owner>/<repo>:<git-sha>` → SSH →
 one-shot migration → health-gated start-first replace → verification → smoke
 test; any failure auto-rolls back to the previous release. Full guide:
 [docs/deployment.md](docs/deployment.md) · operations:

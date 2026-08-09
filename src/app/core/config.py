@@ -11,7 +11,7 @@ from typing import Literal, Self
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-Environment = Literal["development", "test", "staging", "production"]
+Environment = Literal["development", "test", "production"]
 
 _EXAMPLE_SECRETS = frozenset({"", "change-me", "changeme", "secret", "example", "dev-secret"})
 
@@ -89,7 +89,7 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _enforce_production_invariants(self) -> Self:
-        if self.environment not in ("production", "staging"):
+        if self.environment != "production":
             return self
         problems: list[str] = []
         if self.debug:
@@ -102,13 +102,12 @@ class Settings(BaseSettings):
             problems.append("database_url must not use the example password")
         if self.graphql_ide_enabled:
             problems.append("GraphQL IDE must be disabled")
-        if self.environment == "production":
-            if not self.graphql_trusted_documents_only:
-                problems.append("trusted documents mode must be enabled")
-            if not self.graphql_require_operation_name:
-                problems.append("anonymous operations must be rejected")
-            if not self.refresh_cookie_secure:
-                problems.append("refresh cookie must be Secure")
+        if not self.graphql_trusted_documents_only:
+            problems.append("trusted documents mode must be enabled")
+        if not self.graphql_require_operation_name:
+            problems.append("anonymous operations must be rejected")
+        if not self.refresh_cookie_secure:
+            problems.append("refresh cookie must be Secure")
         if problems:
             raise ValueError(f"unsafe {self.environment} configuration: " + "; ".join(problems))
         return self

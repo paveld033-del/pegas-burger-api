@@ -8,8 +8,10 @@ APP_DIR="${APP_DIR:-/opt/pegas}"
 BACKUP_DIR="${BACKUP_DIR:-$APP_DIR/backups}"
 RETENTION_DAYS="${RETENTION_DAYS:-14}"
 
+set -a
 # shellcheck disable=SC1091
-set -a; . "$APP_DIR/.env"; set +a
+. "$APP_DIR/.env"
+set +a
 
 COMPOSE=(docker compose -f "$APP_DIR/compose.yml" -f "$APP_DIR/compose.prod.yml" --env-file "$APP_DIR/.env")
 
