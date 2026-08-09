@@ -21,6 +21,7 @@ x-runtime-environment: &runtime-environment
   CORS_ORIGINS: ${CORS_ORIGINS:-[]}
   JWT_SECRET_KEYS: ${JWT_SECRET_KEYS:?set JWT_SECRET_KEYS}
   APP_VERSION: ${APP_VERSION:-0.1.0}
+  GIT_SHA: ${GIT_SHA:?set GIT_SHA from the immutable image tag}
   SENTRY_DSN: ${SENTRY_DSN:-}
   SENTRY_TRACES_SAMPLE_RATE: ${SENTRY_TRACES_SAMPLE_RATE:-0.1}
 

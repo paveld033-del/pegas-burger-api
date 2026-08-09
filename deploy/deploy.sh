@@ -56,6 +56,7 @@ log "Pulling $IMAGE_TAG"
 docker pull "$IMAGE_TAG"
 
 export IMAGE_TAG
+export GIT_SHA="${IMAGE_TAG##*:}"
 
 log "Running one-shot database migration"
 "${COMPOSE[@]}" run --rm migrate
